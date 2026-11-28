@@ -761,7 +761,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
           if (priorityCompare != 0) return priorityCompare;
           final timeCompare = a['startTime'].compareTo(b['startTime']);
           if (timeCompare != 0) return timeCompare;
-          return a['title'].compareTo(b['title']);
+          return (a['title'] as String).toLowerCase().compareTo((b['title'] as String).toLowerCase());
         });
 
 
