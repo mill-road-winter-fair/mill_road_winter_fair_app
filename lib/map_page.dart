@@ -600,7 +600,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     for (var listing in listings) {
       if (_searchQuery.isEmpty
           ? listing['visibleOnMap'] == 'TRUE'
-          : ['title', 'location', 'genericTerms'].any((field) => (listing[field] ?? '').toString().toLowerCase().contains(_searchQuery))
+          : ['title', 'location', 'genericTerms'].any((field) => (listing[field] ?? '').toString().toLowerCase().contains(_searchQuery)) && listing['groupParent'] == 'FALSE'
       ) {
         // Add Group markers
         if (listing['groupParent'] == 'TRUE' && listing['cancelled'] == 'FALSE') {
