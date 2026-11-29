@@ -205,6 +205,9 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
   AnimationController? dotPulseController; // for the user's location dot on iOS
   bool showingNearest = false; // when asked to show nearby attractions
   bool autoCameraMove = false; // if camera movement has been initiated by app, rather than user
+  Size? mapSize;
+  double mapTopObstruction = 0; // for overlays e.g. search bar
+  double mapBottomObstruction = 0; // for overlays e.g. keyboard
 
   void _setDotPulseVisible(bool isVisible) {
     final controller = dotPulseController;
@@ -1544,6 +1547,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     };
   }
 
+
   @override
   void dispose() {
     routeObserver.unsubscribe(this);
@@ -1563,6 +1567,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     }
     super.dispose();
   }
+
 
   Future<void> startLocationUpdates(LatLng? destination) async {
     debugPrint('MapPageState startLocationUpdates called with destination=$destination');
@@ -1590,6 +1595,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       }
     });
   }
+
 
   Future<bool> updatePolyline(LatLng origin, LatLng destination) async {
     debugPrint('MapPageState updatePolyline called with origin=$origin and destination=$destination');
@@ -1664,6 +1670,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     return false;
   }
 
+
   void _handlePolylineError(String message) {
     debugPrint('MapPageState _handlePolylineError error: $message');
     if (!mounted) return;
@@ -1685,6 +1692,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     );
   }
 
+
   // Save settings to shared preferences
   Future<void> _saveSettings() async {
     debugPrint('MapPageState _saveSettings called');
@@ -1694,6 +1702,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     await prefs.setBool('preferredRoadClosurePolygonVisible', preferredRoadClosurePolygonVisible);
     await prefs.setStringList('favouritesList', favouriteListingKeys.value.toList());
   }
+
 
   Future<void> focusMapOnNearestMarkers(int nearestMarkerCount) async {
     debugPrint('MapPageState focusOnNearestMarkersFromCurrentLocation called');
@@ -1718,14 +1727,14 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       widget.cancelMapNearest?.call();
       return;
     }
-    final nearestMarkers = visibleMarkers
-      ..sort((a, b) {
-        final aDistance = asTheCrowFlies(currentLatLng!, a.position);
-        final bDistance = asTheCrowFlies(currentLatLng!, b.position);
-        return aDistance.compareTo(bDistance);
-      });
+    
+    visibleMarkers.sort((a, b) {
+      final aDistance = asTheCrowFlies(currentLatLng!, a.position);
+      final bDistance = asTheCrowFlies(currentLatLng!, b.position);
+      return aDistance.compareTo(bDistance);
+    });
 
-    if (nearestMarkers.isEmpty || asTheCrowFlies(currentLatLng!, nearestMarkers.first.position) > 500) {
+    if (asTheCrowFlies(currentLatLng!, visibleMarkers.first.position) > 500) {
       showInfoToast(context, (_isSearching)
           ? 'Nearest search results are more than 500m away, so please change or cancel your search and try again.'
           : 'Nearest venues are more than 500m away, so please try again when you’re at the Fair.',
@@ -1735,7 +1744,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       return;
     }
 
-    final nearbyPoints = [currentLatLng!, ...nearestMarkers.take(nearestMarkerCount).map((marker) => marker.position)];
+    final nearbyPoints = [currentLatLng!, ...visibleMarkers.take(nearestMarkerCount).map((marker) => marker.position)];
     final southWest = LatLng(
       nearbyPoints.map((p) => p.latitude).reduce(min),
       nearbyPoints.map((p) => p.longitude).reduce(min),
@@ -1744,45 +1753,35 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       nearbyPoints.map((p) => p.latitude).reduce(max),
       nearbyPoints.map((p) => p.longitude).reduce(max),
     );
-    final padding = preferredMapOrientation == MapOrientation.alwaysNorth ? (mapWidth ?? 800) * 0.12 : (mapHeight ?? 600) * 0.12;
+    final padding = (preferredMapOrientation == MapOrientation.alwaysNorth ? mapSize!.width : mapSize!.height) * 0.05;
     final rotation = preferredMapOrientation == MapOrientation.alwaysNorth ? 0.0 : 290.0;
-    final fitZoom = zoomForBounds(southWest, northEast, Size(mapWidth ?? 800, mapHeight ?? 600), padding: padding, zoomMax: 21.0);
-    final targetZoom = fitZoom.clamp(0.0, 21.0);
-    final targetCenter = LatLng((southWest.latitude + northEast.latitude) / 2, (southWest.longitude + northEast.longitude) / 2);
 
-    await _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: targetCenter,
-          zoom: targetZoom,
-          bearing: rotation,
-        ),
-      ),
-    );
+    await _moveCameraToBoundsWithRotation(southWest, northEast, padding, rotation);
+
+    if (!mounted) return;
+
     setState(() {
       autoCameraMove = true;
       showingNearest = true;
     });
+
   }
+
 
   void _setMapCameraToFitMapMarkers() {
     debugPrint('MapPageState _setMapCameraToFitMapMarkers called');
-    // Set default LatLngs bounds
-    // southwest
-    double markerMinLat = listings.first.containsKey('latLng') ? stringToLatLng(listings.first['latLng']).latitude : centreOfFair.latitude;
-    double markerMinLong = listings.first.containsKey('latLng') ? stringToLatLng(listings.first['latLng']).longitude : centreOfFair.longitude;
-    // northeast
-    double markerMaxLat = listings.first.containsKey('latLng') ? stringToLatLng(listings.first['latLng']).latitude : centreOfFair.latitude;
-    double markerMaxLong = listings.first.containsKey('latLng') ? stringToLatLng(listings.first['latLng']).longitude : centreOfFair.longitude;
-
-    if (listings.isNotEmpty) {
-      for (var listing in listings) {
-        LatLng markerLatLng = stringToLatLng(listing['latLng']);
-        if (markerLatLng.latitude < markerMinLat) markerMinLat = markerLatLng.latitude;
-        if (markerLatLng.latitude > markerMaxLat) markerMaxLat = markerLatLng.latitude;
-        if (markerLatLng.longitude < markerMinLong) markerMinLong = markerLatLng.longitude;
-        if (markerLatLng.longitude > markerMaxLong) markerMaxLong = markerLatLng.longitude;
-      }
+    if (listings.isEmpty) return;
+    final locations = listings.where((listing) => listing['latLng'] != null).map((listing) => stringToLatLng(listing['latLng'])).toList();
+    if (locations.isEmpty) return;
+    double markerMinLat = locations.first.latitude;
+    double markerMaxLat = locations.first.latitude;
+    double markerMinLong = locations.first.longitude;
+    double markerMaxLong = locations.first.longitude;
+    for (final location in locations) {
+      markerMinLat = min(markerMinLat, location.latitude);
+      markerMaxLat = max(markerMaxLat, location.latitude);
+      markerMinLong = min(markerMinLong, location.longitude);
+      markerMaxLong = max(markerMaxLong, location.longitude);
     }
     _moveCameraToBounds(LatLng(markerMinLat, markerMinLong), LatLng(markerMaxLat, markerMaxLong));
   }
@@ -1790,17 +1789,19 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
 
   void _moveCameraToBounds(LatLng southwest, LatLng northeast) {
     debugPrint('MapPageState moveCameraToBounds called with southwest=$southwest northeast=$northeast');
-    // add some extra padding, inversely proportional to the distance across the area, so corners aren't off screen
-    double extraPaddingForSmallArea = (0.00006 / pow(pow(northeast.latitude - southwest.latitude, 2) + pow(northeast.longitude - southwest.longitude, 2), 0.5)).clamp(0, 0.1);
+    if (mapSize == null) return;
+    final distance = sqrt(pow(northeast.latitude - southwest.latitude, 2) + pow(northeast.longitude - southwest.longitude, 2));
+    final extraPaddingForSmallArea = (distance == 0 ? 0.1 : 0.00006 / distance).clamp(0.0, 0.1);
+    final availableHeight = mapSize!.height - mapTopObstruction - mapBottomObstruction;
     switch (preferredMapOrientation) {
       case MapOrientation.adaptive:
         const double westUpBearing = 290;
-        final double westUpPadding = mapHeight! * (0.07 + extraPaddingForSmallArea);
+        final westUpPadding = availableHeight * (0.07 + extraPaddingForSmallArea);
         _moveCameraToBoundsWithRotation(southwest, northeast, westUpPadding, westUpBearing);
         break;
       case MapOrientation.alwaysNorth:
         const double northUpBearing = 0;
-        double northUpPadding = mapWidth! * (0.05 + extraPaddingForSmallArea);
+        final northUpPadding = mapSize!.width * (0.05 + extraPaddingForSmallArea);
         _moveCameraToBoundsWithRotation(southwest, northeast, northUpPadding, northUpBearing);
         break;
     }
@@ -1809,136 +1810,124 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
 
   void _setMapCameraToFitPolyline(Set<Polyline> polylines) {
     debugPrint('MapPageState _setMapCameraToFitPolyline called');
-
-    double bearing; // the bearing to set the camera to, based on preference
-    double padding; // extra space on the map around the polyline and source marker
-
-    //include the current location in the bounding box calculation, in case it's beyond the polyline
-    double polylineMinLat = currentLatLng!.latitude;
-    double polylineMinLong = currentLatLng!.longitude;
-    double polylineMaxLat = currentLatLng!.latitude;
-    double polylineMaxLong = currentLatLng!.longitude;
-
-    for (var polyline in polylines) {
-      for (var point in polyline.points) {
-        if (point.latitude < polylineMinLat) polylineMinLat = point.latitude;
-        if (point.latitude > polylineMaxLat) polylineMaxLat = point.latitude;
-        if (point.longitude < polylineMinLong) polylineMinLong = point.longitude;
-        if (point.longitude > polylineMaxLong) polylineMaxLong = point.longitude;
-      }
-    }
-
-    // add some extra padding, inversely proportional to the distance of the trip, so start/end aren't off screen
-    double extraPaddingForShortTrips = (0.00006 / pow(pow(polylineMaxLat - polylineMinLat, 2) + pow(polylineMaxLong - polylineMinLong, 2), 0.5)).clamp(0, 0.1);
-
-    //Default bearing and padding
-    if (preferredMapOrientation == MapOrientation.alwaysNorth) {
-      bearing = 0;
-      padding = mapWidth! * (0.07 + extraPaddingForShortTrips);
-    } else {
-      bearing = 290;
-      padding = mapHeight! * (0.10 + extraPaddingForShortTrips); // need a bit more space to avoid navigation distance marker
-    }
-
-    _moveCameraToBoundsWithRotation(
-        LatLng(polylineMinLat, polylineMinLong), LatLng(polylineMaxLat, polylineMaxLong), padding * (1 + extraPaddingForShortTrips), bearing);
+    if (currentLatLng == null || mapSize == null) return;
+    final points = [currentLatLng!, ...polylines.expand((polyline) => polyline.points)];
+    final southWest = LatLng(points.map((p) => p.latitude).reduce(min), points.map((p) => p.longitude).reduce(min));
+    final northEast = LatLng(points.map((p) => p.latitude).reduce(max), points.map((p) => p.longitude).reduce(max));
+    final isNorthUp = preferredMapOrientation == MapOrientation.alwaysNorth;
+    final bearing = isNorthUp ? 0.0 : 290.0;
+    final padding = (isNorthUp ? mapSize!.width : mapSize!.height) * 0.05;
+    _moveCameraToBoundsWithRotation(southWest, northEast, padding, bearing);
   }
 
-  void _moveCameraToBoundsWithRotation(LatLng southwestMin, LatLng northeastMax, double padding, double rotation) {
+
+  Future<void> _moveCameraToBoundsWithRotation(LatLng southwestMin, LatLng northeastMax, double padding, double rotation) async {
     debugPrint('MapPageState _moveCameraToBoundsWithRotation called');
-    double theZoom;
-
-    if (mapWidth != null && mapHeight != null) {
-      theZoom = zoomForBounds(southwestMin, northeastMax, Size(mapWidth!, mapHeight!), padding: padding);
-    } else {
-      theZoom = 15;
-      debugPrint('MapPageState No map areas size found so using default zoom of $theZoom');
-    }
-
-    _controller?.animateCamera(
-      CameraUpdate.newLatLngBounds(
-        LatLngBounds(
-          southwest: southwestMin,
-          northeast: northeastMax,
-        ),
-        padding, // Padding around the bounds
-      ),
+    if (mapSize == null) return;
+    final cameraPosition = cameraPositionForBounds(
+      southwestMin,
+      northeastMax,
+      mapSize!,
+      padding: padding,
+      topObstruction: mapTopObstruction,
+      bottomObstruction: mapBottomObstruction,
+      bearing: rotation,
     );
-    _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: LatLng((southwestMin.latitude + northeastMax.latitude) / 2, (southwestMin.longitude + northeastMax.longitude) / 2),
-          zoom: theZoom,
-          bearing: rotation,
-        ),
-      ),
-    );
+    await _controller?.animateCamera(CameraUpdate.newCameraPosition(cameraPosition));
   }
 
-  double zoomForBounds(
-    LatLng southwestMin,
-    LatLng northeastMax,
+
+  CameraPosition cameraPositionForBounds(
+    LatLng southwest,
+    LatLng northeast,
     Size mapSize, {
     double padding = 0,
-    double zoomMax = 20.0, // bigger than this and mill road is half the screen width
+    double topObstruction = 0,
+    double bottomObstruction = 0,
+    double bearing = 0,
+    double zoomMax = 20.0,
   }) {
-    debugPrint('MapPageState zoomForBounds called with zoomMax=$zoomMax');
-    const worldDIM = 256.0;
-
-    //Default bearing
-    double bearing = 290;
-    if (preferredMapOrientation == MapOrientation.alwaysNorth) {
-      bearing = 0;
-    }
-
-    // Convert to radians for trig functions
+    const double worldDim = 256.0;
+    const double maxLatitude = 85.05112878;
     final bearingRad = bearing * pi / 180.0;
 
-    // Convert LatLng to Mercator (x, y)
+    // Convert geographical coordinates to normalised
+    // Web Mercator world coordinates.
     Offset latLngToPoint(LatLng latLng) {
-      final siny = sin(latLng.latitude * pi / 180).clamp(-0.9999, 0.9999);
-      final x = (latLng.longitude + 180) / 360;
-      final y = 0.5 - log((1 + siny) / (1 - siny)) / (4 * pi);
+      final latitude = latLng.latitude.clamp(-maxLatitude, maxLatitude);
+      final sinLatitude = sin(latitude * pi / 180.0);
+      final x = (latLng.longitude + 180.0) / 360.0;
+      final y = 0.5 - log((1 + sinLatitude) / (1 - sinLatitude)) / (4 * pi);
       return Offset(x, y);
     }
 
-    final sw = latLngToPoint(southwestMin);
-    final ne = latLngToPoint(northeastMax);
-
-    // Get center
-    final center = Offset((sw.dx + ne.dx) / 2, (sw.dy + ne.dy) / 2);
-
-    // Rotate both points around center by bearing
-    Offset rotatePoint(Offset point, Offset center, double angle) {
-      final translated = point - center;
-      final xNew = translated.dx * cos(angle) - translated.dy * sin(angle);
-      final yNew = translated.dx * sin(angle) + translated.dy * cos(angle);
-      return Offset(xNew, yNew) + center;
+    // Since math doesn't include sinh
+    double sinh(double x) {
+      return (exp(x) - exp(-x)) / 2;
     }
 
-    final swRot = rotatePoint(sw, center, bearingRad);
-    final neRot = rotatePoint(ne, center, bearingRad);
+    // Convert normalised Web Mercator coordinates back
+    // into geographical coordinates.
+    LatLng pointToLatLng(Offset point) {
+      final longitude = point.dx * 360.0 - 180.0;
+      final latitude = atan(sinh(pi * (1.0 - 2.0 * point.dy))) * 180.0 / pi;
+      return LatLng(latitude, longitude);
+    }
 
-    // Determine rotated bounds
-    final minX = min(swRot.dx, neRot.dx);
-    final maxX = max(swRot.dx, neRot.dx);
-    final minY = min(swRot.dy, neRot.dy);
-    final maxY = max(swRot.dy, neRot.dy);
+    // Rotate a point around a centre.
+    Offset rotatePoint(Offset point, Offset centre, double angle) {
+      final translated = point - centre;
+      return Offset(
+        translated.dx * cos(angle) - translated.dy * sin(angle),
+        translated.dx * sin(angle) + translated.dy * cos(angle),
+      ) + centre;
+    }
 
+    // Convert the four geographical corners.
+    final sw = latLngToPoint(southwest);
+    final ne = latLngToPoint(northeast);
+    final corners = [sw, ne, Offset(sw.dx, ne.dy), Offset(ne.dx, sw.dy)];
+
+    // Calculate the centre of the geographical bounds.
+    final centre = Offset((sw.dx + ne.dx) / 2, (sw.dy + ne.dy) / 2);
+
+    // Rotate all four corners.
+    final rotatedCorners = corners.map((point) => rotatePoint(point, centre, bearingRad)).toList();
+    final minX = rotatedCorners.map((p) => p.dx).reduce(min);
+    final maxX = rotatedCorners.map((p) => p.dx).reduce(max);
+    final minY = rotatedCorners.map((p) => p.dy).reduce(min);
+    final maxY = rotatedCorners.map((p) => p.dy).reduce(max);
+
+    // Calculate the actual available screen area.
     final usableWidth = mapSize.width - 2 * padding;
-    final usableHeight = mapSize.height - 2 * padding;
+    final usableHeight = mapSize.height - topObstruction - bottomObstruction - 2 * padding;
 
-    if (usableWidth <= 0 || usableHeight <= 0) return 0;
+    if (usableWidth <= 0 || usableHeight <= 0) return CameraPosition(target: pointToLatLng(centre), zoom: 0, bearing: bearing);
 
-    final worldWidth = maxX - minX;
-    final worldHeight = maxY - minY;
+    final worldWidth = max(maxX - minX, 1e-12);
+    final worldHeight = max(maxY - minY, 1e-12);
 
-    final zoomX = log(usableWidth / worldDIM / worldWidth) / ln2;
-    final zoomY = log(usableHeight / worldDIM / worldHeight) / ln2;
+    // Calculate the zoom needed to fit the rotated bounds.
+    final zoomX = log(usableWidth / worldDim / worldWidth) / ln2;
+    final zoomY = log(usableHeight / worldDim / worldHeight) / ln2;
+    final zoom = min(min(zoomX, zoomY), zoomMax).clamp(0.0, zoomMax).toDouble();
 
-    final zoom = min(zoomX, zoomY);
-    return min(zoom, zoomMax);
+    // Calculate how far the visible area's centre is
+    // displaced from the physical centre of the map.
+    final screenOffset = Offset(0, (topObstruction - bottomObstruction) / 2);
+
+    // Convert that screen displacement into world coordinates.
+    final scale = worldDim * pow(2.0, zoom).toDouble();
+
+    final worldOffset = rotatePoint(screenOffset / scale, Offset.zero, bearingRad);
+
+    // Shift the geographical camera target so that the
+    // bounds appear centred in the unobstructed area.
+    final target = centre - worldOffset;
+
+    return CameraPosition(target: pointToLatLng(target), zoom: zoom, bearing: bearing);
   }
+
 
   Future<void> refreshListings() async {
     debugPrint('MapPageState refreshListings called');
@@ -2179,72 +2168,69 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
             Expanded(child: Stack(fit: StackFit.loose, children: [
               LayoutBuilder(
                 builder: (context, constraints) {
-                  mapWidth = constraints.maxWidth;
                   final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
-                  // The non-resizing scaffold keeps the bottom navigation's safe
-                  // area while the keyboard is open, so it is already excluded.
                   final furnitureHeight = doingAPushNavigation != null
                       ? 0.0
-                      : FairScaffold.navigationBarHeight + MediaQuery.of(context).viewPadding.bottom;
-                  final contentHeight = (constraints.maxHeight - (keyboardHeight - furnitureHeight).clamp(0.0, double.infinity))
-                      .clamp(0.0, constraints.maxHeight);
-                  mapHeight = contentHeight - (_isSearching ? 56 : 0);
+                      : FairScaffold.navigationBarHeight +
+                          MediaQuery.of(context).viewPadding.bottom;
+                  mapSize = Size(constraints.maxWidth, constraints.maxHeight);
+                  mapTopObstruction = (_isSearching && !navigationInProgress) ? 56.0 : 0.0;
+                  mapBottomObstruction = (keyboardHeight - furnitureHeight).clamp(0.0, constraints.maxHeight);
+                  mapWidth = constraints.maxWidth;
+                  mapHeight = (constraints.maxHeight - mapTopObstruction - mapBottomObstruction).clamp(0.0, constraints.maxHeight);
                   return PopScope(
                     onPopInvokedWithResult: (didPop, result) {
                       if (didPop && navigationInProgress) navigationInProgress = false;
                     },
-                    child: SizedBox(
-                      height: contentHeight,
-                      child: AnimatedBuilder(
-                        animation: dotPulse,
-                        builder: (context, _) {
-                          return GoogleMap(
-                            style: mapStyle,
-                            mapType: mapType,
-                            rotateGesturesEnabled: false,
-                            compassEnabled: false,
-                            myLocationEnabled: locationServicesEnabled &&
-                                (locationPermission == LocationPermission.always ||
-                                    locationPermission == LocationPermission.whileInUse),
-                            myLocationButtonEnabled: false,
-                            mapToolbarEnabled: false,
-                            onMapCreated: (GoogleMapController controller) {
-                              _controller = controller;
-                              if (listings.isNotEmpty) {
-                                // We should have listings by this point so set the camera to their bounds
-                                if (widget.destinationId == null) _setMapCameraToFitMapMarkers();
+                    child: AnimatedBuilder(
+                      animation: dotPulse,
+                      builder: (context, _) {
+                        return GoogleMap(
+                          style: mapStyle,
+                          mapType: mapType,
+                          rotateGesturesEnabled: false,
+                          compassEnabled: false,
+                          myLocationEnabled: locationServicesEnabled &&
+                              (locationPermission == LocationPermission.always ||
+                                  locationPermission == LocationPermission.whileInUse),
+                          myLocationButtonEnabled: false,
+                          mapToolbarEnabled: false,
+                          onMapCreated: (GoogleMapController controller) {
+                            _controller = controller;
+                            if (listings.isNotEmpty) {
+                              // We should have listings by this point so set the camera to their bounds
+                              if (widget.destinationId == null) _setMapCameraToFitMapMarkers();
+                            }
+                          },
+                          initialCameraPosition: CameraPosition(
+                            target: centreOfFair,
+                            zoom: mapInitialZoom,
+                            bearing: _mapBearing,
+                          ),
+                          onCameraMove: (CameraPosition position) {
+                            //debugPrint('MapPageState onCameraMove called'); // noisy; uncomment if working on CameraPosition
+                            _currentCamera = position;
+                            if (!autoCameraMove) showingNearest = false;
+                            setState(() {
+                              switch (preferredMapOrientation) {
+                                case MapOrientation.adaptive:
+                                  _compassBearing = 90;
+                                  break;
+                                case MapOrientation.alwaysNorth:
+                                  _compassBearing = 0;
+                                  break;
                               }
-                            },
-                            initialCameraPosition: CameraPosition(
-                              target: centreOfFair,
-                              zoom: mapInitialZoom,
-                              bearing: _mapBearing,
-                            ),
-                            onCameraMove: (CameraPosition position) {
-                              //debugPrint('MapPageState onCameraMove called'); // noisy; uncomment if working on CameraPosition
-                              _currentCamera = position;
-                              if (!autoCameraMove) showingNearest = false;
-                              setState(() {
-                                switch (preferredMapOrientation) {
-                                  case MapOrientation.adaptive:
-                                    _compassBearing = 90;
-                                    break;
-                                  case MapOrientation.alwaysNorth:
-                                    _compassBearing = 0;
-                                    break;
-                                }
-                              });
-                            },
-                            onCameraIdle: () {
-                              autoCameraMove = false;
-                            },
-                            polygons: _polygons,
-                            markers: markers.values.toSet(),
-                            circles: (Platform.isIOS) ? _pulsingHalo : {},
-                            polylines: polylines
-                          );
-                        },
-                      ),
+                            });
+                          },
+                          onCameraIdle: () {
+                            autoCameraMove = false;
+                          },
+                          polygons: _polygons,
+                          markers: markers.values.toSet(),
+                          circles: (Platform.isIOS) ? _pulsingHalo : {},
+                          polylines: polylines
+                        );
+                      },
                     ),
                   );
                 },
