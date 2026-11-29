@@ -169,8 +169,9 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
   late double _mapBearing;
   late MapType mapType;
   late double _compassBearing;
-  double? mapWidth;
-  double? mapHeight;
+  Size? mapSize; // the full GoogleMap dimensions
+  double mapTopObstruction = 0; // for overlays e.g. search bar
+  double mapBottomObstruction = 0; // for overlays e.g. keyboard
   String? _distanceToDestination;
   StreamSubscription<Position>? _positionStream;
   GoogleMapController? _controller;
@@ -205,9 +206,6 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
   AnimationController? dotPulseController; // for the user's location dot on iOS
   bool showingNearest = false; // when asked to show nearby attractions
   bool autoCameraMove = false; // if camera movement has been initiated by app, rather than user
-  Size? mapSize;
-  double mapTopObstruction = 0; // for overlays e.g. search bar
-  double mapBottomObstruction = 0; // for overlays e.g. keyboard
 
   void _setDotPulseVisible(bool isVisible) {
     final controller = dotPulseController;
@@ -450,43 +448,6 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     });
   }
 
-  Future<(LatLng?, LatLng?)> filterMarkersIgnoringFiltersAndCalculateBounds(List<MarkerId> idList) async {
-    debugPrint('MapPageState filterMarkersIgnoringFiltersAndCalculateBounds called');
-    Position position = await getCurrentPosition();
-    // Set default LatLngs bounds from current position to ensure it's included
-    // southwest
-    double markerMinLat = position.latitude;
-    double markerMinLong = position.longitude;
-    // northeast
-    double markerMaxLat = position.latitude;
-    double markerMaxLong = position.longitude;
-    bool found = false; // whether we found any markers
-    for (var id in idList) {
-      final currentMarker = markers[id];
-      if (currentMarker == null) continue;
-      final listing = _listingLookup[id.value];
-      if (listing == null) continue;
-      final shouldBeVisible = _searchQuery.isEmpty
-          || listing['location'].toString().toLowerCase().contains(_searchQuery)
-          || listing['title'].toString().toLowerCase().contains(_searchQuery)
-          || listing['genericTerms'].toString().toLowerCase().contains(_searchQuery);
-      markers[id] = currentMarker.copyWith(visibleParam: shouldBeVisible);
-      if (shouldBeVisible) {
-        found = true;
-        LatLng markerLatLng = stringToLatLng(listing['latLng']);
-        if (markerLatLng.latitude < markerMinLat) markerMinLat = markerLatLng.latitude;
-        if (markerLatLng.latitude > markerMaxLat) markerMaxLat = markerLatLng.latitude;
-        if (markerLatLng.longitude < markerMinLong) markerMinLong = markerLatLng.longitude;
-        if (markerLatLng.longitude > markerMaxLong) markerMaxLong = markerLatLng.longitude;
-      }
-    }
-    if (found) {
-      return (LatLng(markerMinLat, markerMinLong), LatLng(markerMaxLat, markerMaxLong));
-    } else {
-      return (null, null);
-    }
-  }
-
   Map<String, Map<String, dynamic>> buildListingLookup(List<Map<String, dynamic>> source) {
     final lookup = <String, Map<String, dynamic>>{};
     for (final listing in source) {
@@ -502,24 +463,6 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       (listing) => listing['id']?.toString() == id,
       orElse: () => <String, dynamic>{},
     );
-  }
-
-  void filterMarkersIgnoringFilters(List<MarkerId> idList) {
-    debugPrint('MapPageState filterMarkersIgnoringFilters called');
-    final listingsById = {for (var l in listings) l['id'].toString(): l};
-    setState(() {
-      for (var id in idList) {
-        final currentMarker = markers[id];
-        if (currentMarker == null) continue;
-        final listing = listingsById[id.value];
-        if (listing == null) continue;
-        markers[id] = currentMarker.copyWith(
-          visibleParam: (_searchQuery.isEmpty 
-              || listing['location'].toString().toLowerCase().contains(_searchQuery)
-              || listing['genericTerms'].toString().toLowerCase().contains(_searchQuery)),
-        );
-      }
-    });
   }
 
   void updateMarkerVisibilityRespectingFilters(List<MarkerId> idList, bool visibleState) {
@@ -664,6 +607,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     );
   }
 
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     debugPrint('MapPageState didChangeAppLifecycleState to $state with _positionStream=$_positionStream');
@@ -675,6 +619,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       unawaited(_resetSearch());
     }
   }
+
 
   Future<bool> createAllMarkerBitmaps() async {
     debugPrint('MapPageState createAllMarkerBitmaps called');
@@ -702,10 +647,12 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     _saveSettings();
   }
 
+
   // Function to determine if a listing has been added to favourites
   bool isListingFavourited(String listingID) {
     return favouriteListingKeys.value.contains(listingID);
   }
+  
 
   LatLng _positionForMarker(LatLng candidate) {
     final key = '${candidate.latitude.toStringAsFixed(6)}:${candidate.longitude.toStringAsFixed(6)}';
@@ -719,6 +666,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     final lngOffset = ((duplicateIndex ~/ 3) % 3 - 1) * offset;
     return LatLng(candidate.latitude + latOffset, candidate.longitude + lngOffset);
   }
+  
 
   void addGroupMarker(Map<String, dynamic> parentListing) async {
     //debugPrint('MapPageState addGroupMarker called for ${parentListing['title']}');
@@ -934,11 +882,9 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
         );
       },
     );
-
-    //setState(() {
     markers[markerId] = newMarker;
-    //});
   }
+
 
   void addSpecificMarker(Map<String, dynamic> listing) async {
     //debugPrint('MapPageState addSpecificMarker called for marker ID: ${listing['id']}');
@@ -1071,6 +1017,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     markers[markerId] = newMarker;
   }
 
+
   void addSimpleMarker(String category, destinationLatLng) async {
     //debugPrint('MapPageState addSimpleMarker called for category: $category');
     const MarkerId markerId = MarkerId(aSimpleMarkerId);
@@ -1098,14 +1045,17 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     return bitmapDescriptors[type] ?? BitmapDescriptor.defaultMarker;
   }
 
+
   void _onThemeChanged() {
     updateMarkersAndPolygonsForTheme();
   }
+
 
   @override
   void didChangePlatformBrightness() {
     if (selectedThemeKey == 'auto') _onThemeChanged();
   }
+
 
   Future<void> updateMarkersAndPolygonsForTheme() async {
     final version = ++_themeRefreshVersion;
@@ -1129,6 +1079,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     });
   }
 
+
   void hideAllMarkers() {
     debugPrint('MapPageState hideAllMarkers called');
     updateMarkerVisibilityIgnoringFilters(
@@ -1136,6 +1087,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
           + _performanceDanceMarkerIds + _performanceOtherMarkerIds + _visitExperienceMarkerIds + _serviceMarkerIds, false
     );
   }
+
 
   void showAllMarkers() {
     debugPrint('MapPageState showAllMarkers called');
@@ -1145,10 +1097,12 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     );
   }
 
+
   void showFilteredMarkers() {
     debugPrint('MapPageState showFilteredMarkers called');
     updateMarkerVisibilityRespectingFilters(markers.keys.toList(), true);
   }
+
 
   Widget _filterMarker(String category) {
     return SizedBox.square(
@@ -1168,6 +1122,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       ),
     );
   }
+
 
   void showFilterMenu() {
     debugPrint('MapPageState showFilterMenu called');
@@ -1469,6 +1424,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       },
     );
   }
+
 
   Future<void> doTheNavigation(String id, LatLng destination) async {
     debugPrint('MapPageState doTheNavigation called for id=$id and destination=$destination');
@@ -2176,8 +2132,6 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
                   mapSize = Size(constraints.maxWidth, constraints.maxHeight);
                   mapTopObstruction = (_isSearching && !navigationInProgress) ? 56.0 : 0.0;
                   mapBottomObstruction = (keyboardHeight - furnitureHeight).clamp(0.0, constraints.maxHeight);
-                  mapWidth = constraints.maxWidth;
-                  mapHeight = (constraints.maxHeight - mapTopObstruction - mapBottomObstruction).clamp(0.0, constraints.maxHeight);
                   return PopScope(
                     onPopInvokedWithResult: (didPop, result) {
                       if (didPop && navigationInProgress) navigationInProgress = false;
