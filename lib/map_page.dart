@@ -621,6 +621,18 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
   }
 
 
+  @override
+  void didChangeMetrics() {
+    final keyboardHeight = View.of(context).viewInsets.bottom;
+    if (keyboardHeight == 0 && _isSearching) {
+      // Keyboard closed, but search is still active.
+      // Recalculate the map to use the newly available space.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _setMapCameraToFitMapMarkers();
+      });
+    }
+  }
+
   Future<bool> createAllMarkerBitmaps() async {
     debugPrint('MapPageState createAllMarkerBitmaps called');
     const listingTypes = ['Food', 'Shopping', 'Charity/Community/Info', 'Music', 'Childrens', 'Dance', 'Other', 'Visit/Experience', 'Service', 'Service-FirstAid', 'Service-Information', 'Service-Toilet',
@@ -2130,7 +2142,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
                       : FairScaffold.navigationBarHeight +
                           MediaQuery.of(context).viewPadding.bottom;
                   mapSize = Size(constraints.maxWidth, constraints.maxHeight);
-                  mapTopObstruction = (_isSearching && !navigationInProgress) ? 56.0 : 0.0;
+                  mapTopObstruction = 0.0;//(_isSearching && !navigationInProgress) ? 56.0 : 0.0;
                   mapBottomObstruction = (keyboardHeight - furnitureHeight).clamp(0.0, constraints.maxHeight);
                   return PopScope(
                     onPopInvokedWithResult: (didPop, result) {
