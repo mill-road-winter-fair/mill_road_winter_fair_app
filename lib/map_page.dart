@@ -628,7 +628,12 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
       // Keyboard closed, but search is still active.
       // Recalculate the map to use the newly available space.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _setMapCameraToFitMapMarkers();
+        final positions = markers.values.map((marker) => marker.position).toList();
+        if (_controller == null || positions.isEmpty || !mounted) return;
+        _moveCameraToBounds(
+          LatLng(positions.map((p) => p.latitude).reduce(min), positions.map((p) => p.longitude).reduce(min)),
+          LatLng(positions.map((p) => p.latitude).reduce(max), positions.map((p) => p.longitude).reduce(max)),
+        );
       });
     }
   }
