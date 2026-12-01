@@ -1763,18 +1763,14 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
   void _moveCameraToBounds(LatLng southwest, LatLng northeast) {
     debugPrint('MapPageState moveCameraToBounds called with southwest=$southwest northeast=$northeast');
     if (mapSize == null) return;
-    final distance = sqrt(pow(northeast.latitude - southwest.latitude, 2) + pow(northeast.longitude - southwest.longitude, 2));
-    final extraPaddingForSmallArea = (distance == 0 ? 0.1 : 0.00006 / distance).clamp(0.0, 0.1);
-    final availableHeight = mapSize!.height - mapTopObstruction - mapBottomObstruction;
     switch (preferredMapOrientation) {
       case MapOrientation.adaptive:
         const double westUpBearing = 290;
-        final westUpPadding = availableHeight * (0.07 + extraPaddingForSmallArea);
-        _moveCameraToBoundsWithRotation(southwest, northeast, westUpPadding, westUpBearing);
+        _moveCameraToBoundsWithRotation(southwest, northeast, 0, westUpBearing);
         break;
       case MapOrientation.alwaysNorth:
         const double northUpBearing = 0;
-        final northUpPadding = mapSize!.width * (0.05 + extraPaddingForSmallArea);
+        final northUpPadding = mapSize!.width * (0.07);
         _moveCameraToBoundsWithRotation(southwest, northeast, northUpPadding, northUpBearing);
         break;
     }
@@ -1789,7 +1785,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     final northEast = LatLng(points.map((p) => p.latitude).reduce(max), points.map((p) => p.longitude).reduce(max));
     final isNorthUp = preferredMapOrientation == MapOrientation.alwaysNorth;
     final bearing = isNorthUp ? 0.0 : 290.0;
-    final padding = (isNorthUp ? mapSize!.width : mapSize!.height) * 0.05;
+    final padding = (isNorthUp ? mapSize!.width * 0.07 : 0.0);
     _moveCameraToBoundsWithRotation(southWest, northEast, padding, bearing);
   }
 
