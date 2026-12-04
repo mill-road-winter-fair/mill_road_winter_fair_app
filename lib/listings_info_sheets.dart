@@ -212,12 +212,13 @@ class _SpecificListingInfoSheetState extends State<SpecificListingInfoSheet> {
       fontWeight: FontWeight.bold,
       color: widget.colorScheme.onSurface,
       decoration: widget.cancelled ? TextDecoration.lineThrough : TextDecoration.none,
+      height: 1.1,
     );
     final titleStyle = basicTitleStyle.copyWith(decoration: widget.cancelled ? TextDecoration.lineThrough : TextDecoration.none);
     updatedTimes = widget.cancelled ? 'CANCELLED' : "${widget.startTime}—${widget.endTime}";
 
     final subStyle = titleStyle.copyWith(fontSize: 14);
-    final subSubStyle = subStyle.copyWith(fontWeight: FontWeight.normal);
+    final subSubStyle = subStyle.copyWith(fontWeight: FontWeight.normal, height: 1.1);
 
     // Determine if the event has ended, update text style accordingly
     final bool ended = !widget.brickAndMortar && hasEventEnded(widget.endTime, context.watch<DateTimeProvider>());
@@ -287,18 +288,18 @@ class _SpecificListingInfoSheetState extends State<SpecificListingInfoSheet> {
                               0.2126, 0.7152, 0.0722, 0, 0,
                               0, 0, 0, 1, 0,
                             ]),
-                            child: Text('${widget.emoji} ', style: const TextStyle(fontSize: 30)),
+                            child: Text('${widget.emoji} ', style: const TextStyle(fontSize: 30), textScaler: TextScaler.noScaling),
                           ),
                         )
-                      : Text('${widget.emoji} ', style: basicTitleStyle.copyWith(fontSize: 30)),
+                      : Text('${widget.emoji} ', style: basicTitleStyle.copyWith(fontSize: 30), textScaler: TextScaler.noScaling),
                 Expanded(
                   flex: 14,
                   child: Text(widget.title, style: titleStyle),
                 ),
                 const Expanded(flex: 1, child: SizedBox(width: 2)),
                 Expanded(
-                  flex: 6,
-                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: subDetails),
+                  flex: 7,
+                  child: subDetails,
                 ),
               ],
             ),

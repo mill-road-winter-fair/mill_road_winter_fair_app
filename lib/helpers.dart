@@ -1456,6 +1456,7 @@ class _AdaptiveImageTextState extends State<AdaptiveImageText> {
   static const double _inlineImageWidth = 160;
   static const double _maxImageHeight = 160;
   static const double _loadingImageHeight = 120;
+  final Object _imageHeroTag = Object();
 
   Future<ui.Image>? _imageFuture;
 
@@ -1588,14 +1589,47 @@ class _AdaptiveImageTextState extends State<AdaptiveImageText> {
   Widget _buildImage({double? width}) {
     return SizedBox(
       width: width,
-      child: Image.network(
-        widget.imageUrl,
-        width: width,
-        fit: BoxFit.contain,
-        alignment: Alignment.center,
-        errorBuilder: (context, error, stackTrace) {
-          return const Icon(Icons.broken_image);
-        },
+      child: GestureDetector(
+        onTap: _openFullScreenImage,
+        child: Hero(
+          tag: _imageHeroTag,
+          child: Image.network(
+            widget.imageUrl,
+            width: width,
+            fit: BoxFit.contain,
+            alignment: Alignment.center,
+            errorBuilder: (context, error, stackTrace) {
+              return const Icon(Icons.broken_image);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openFullScreenImage() {
+    Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        pageBuilder: (context, animation, secondaryAnimation) => Scaffold(
+          backgroundColor: Colors.black,
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.of(context).pop(),
+            child: Hero(
+              tag: _imageHeroTag,
+              child: SizedBox.expand(
+                child: Image.network(
+                  widget.imageUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Icon(Icons.broken_image, color: Colors.white);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) => child,
       ),
     );
   }

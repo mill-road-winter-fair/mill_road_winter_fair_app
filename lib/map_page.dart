@@ -595,13 +595,12 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     markers.clear();
     _markerTypes.clear();
     _markerPositionCounts.clear();
-    setState(() {});
     await WidgetsBinding.instance.endOfFrame;
 
     for (var listing in listings) {
       if (_searchQuery.isEmpty
           ? listing['visibleOnMap'] == 'TRUE'
-          : ['title', 'location', 'genericTerms'].any((field) => (listing[field] ?? '').toString().toLowerCase().contains(_searchQuery))
+          : ['title', 'location', 'genericTerms'].any((field) => (listing[field] ?? '').toString().toLowerCase().contains(_searchQuery)) && listing['groupParent'] == 'FALSE'
       ) {
         // Add Group markers
         if (listing['groupParent'] == 'TRUE' && listing['cancelled'] == 'FALSE') {
@@ -613,15 +612,12 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
         }
       }
     }
-    setState(() {});
   }
 
   Future<void> _resetSearch({bool close = true}) async {
-    setState(() {
-      if (close) _isSearching = false;
-      _searchQuery = '';
-      _searchController.clear();
-    });
+    if (close) _isSearching = false;
+    _searchQuery = '';
+    _searchController.clear();
     await addAllVisibleMarkers();
     if (!mounted) return;
     showFilteredMarkers();
@@ -765,7 +761,7 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
           if (priorityCompare != 0) return priorityCompare;
           final timeCompare = a['startTime'].compareTo(b['startTime']);
           if (timeCompare != 0) return timeCompare;
-          return a['title'].compareTo(b['title']);
+          return (a['title'] as String).toLowerCase().compareTo((b['title'] as String).toLowerCase());
         });
 
 
@@ -2140,43 +2136,9 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
             ),
           ],
           allowBack: (doingAPushNavigation != null),
-          body: Column(children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
-              child: (_isSearching && !navigationInProgress) ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    key: const ValueKey('searchBar'),
-                    color: colorScheme.surfaceDim,
-                    constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width, maxHeight: 52),
-                    padding: const EdgeInsets.all(8),
-                    child: SearchBar(
-                      autoFocus: true,
-                      controller: _searchController,
-                      elevation: const WidgetStatePropertyAll(0),
-                      hintText: 'Search all locations...',
-                      leading: const Icon(Icons.search),
-                      trailing: [
-                        IconButton(
-                          iconSize: 20,
-                          icon: const Icon(Icons.close),
-                          tooltip: _searchQuery.isEmpty ? 'Close search' : 'Clear search',
-                          onPressed: () async {
-                            HapticFeedback.lightImpact();
-                            widget.analyticsService.logButtonTapped('map_search_clear');
-                            await _resetSearch(close: (_searchQuery.isEmpty));
-                          },
-                        ),
-                      ],
-                      onChanged: _searchListings,
-                    ),
-                  ),
-                ],
-              ) : const SizedBox.shrink(),
-            ),
-            // Let the map use its keyboard-adjusted height within the full-size stack.
-            Expanded(child: Stack(fit: StackFit.loose, children: [
+          body: Stack(
+            fit: StackFit.expand, 
+            children: [
               LayoutBuilder(
                 builder: (context, constraints) {
                   mapWidth = constraints.maxWidth;
@@ -2193,13 +2155,12 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
                     onPopInvokedWithResult: (didPop, result) {
                       if (didPop && navigationInProgress) navigationInProgress = false;
                     },
-                    child: SizedBox(
-                      height: contentHeight,
-                      child: AnimatedBuilder(
+                    child: AnimatedBuilder(
                         animation: dotPulse,
                         builder: (context, _) {
                           return GoogleMap(
                             style: mapStyle,
+                            padding: (_isSearching) ? EdgeInsets.only(bottom: keyboardHeight / 2) : EdgeInsets.zero,
                             mapType: mapType,
                             rotateGesturesEnabled: false,
                             compassEnabled: false,
@@ -2245,7 +2206,6 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
                           );
                         },
                       ),
-                    ),
                   );
                 },
               ),
@@ -2548,8 +2508,44 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
                     ),
                   ),
                 ),
-            ])),
-          ]),
+              Positioned(top: 0, left: 0, right: 0, child:
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: (_isSearching && !navigationInProgress) ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        key: const ValueKey('searchBar'),
+                        color: colorScheme.surfaceDim,
+                        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width, maxHeight: 52),
+                        padding: const EdgeInsets.all(8),
+                        child: SearchBar(
+                          autoFocus: true,
+                          controller: _searchController,
+                          elevation: const WidgetStatePropertyAll(0),
+                          hintText: 'Search all locations...',
+                          leading: const Icon(Icons.search),
+                          trailing: [
+                            IconButton(
+                              iconSize: 20,
+                              icon: const Icon(Icons.close),
+                              tooltip: _searchQuery.isEmpty ? 'Close search' : 'Clear search',
+                              onPressed: () async {
+                                HapticFeedback.lightImpact();
+                                widget.analyticsService.logButtonTapped('map_search_clear');
+                                await _resetSearch(close: (_searchQuery.isEmpty));
+                              },
+                            ),
+                          ],
+                          onChanged: _searchListings,
+                        ),
+                      ),
+                    ],
+                  ) : const SizedBox.shrink(),
+                )
+              ),
+            ],
+          ),
           analyticsService: widget.analyticsService,
         );
       },
