@@ -1742,17 +1742,9 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     if (listings.isEmpty) return;
     final locations = listings.where((listing) => listing['latLng'] != null).map((listing) => stringToLatLng(listing['latLng'])).toList();
     if (locations.isEmpty) return;
-    double markerMinLat = locations.first.latitude;
-    double markerMaxLat = locations.first.latitude;
-    double markerMinLong = locations.first.longitude;
-    double markerMaxLong = locations.first.longitude;
-    for (final location in locations) {
-      markerMinLat = min(markerMinLat, location.latitude);
-      markerMaxLat = max(markerMaxLat, location.latitude);
-      markerMinLong = min(markerMinLong, location.longitude);
-      markerMaxLong = max(markerMaxLong, location.longitude);
-    }
-    _moveCameraToBounds(LatLng(markerMinLat, markerMinLong), LatLng(markerMaxLat, markerMaxLong));
+    final southWest = LatLng(locations.map((p) => p.latitude).reduce(min), locations.map((p) => p.longitude).reduce(min));
+    final northEast = LatLng(locations.map((p) => p.latitude).reduce(max), locations.map((p) => p.longitude).reduce(max));
+    _moveCameraToBounds(southWest, northEast);
   }
 
 
@@ -1762,7 +1754,8 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
     switch (preferredMapOrientation) {
       case MapOrientation.adaptive:
         const double westUpBearing = 290;
-        _moveCameraToBoundsWithRotation(southwest, northeast, 0, westUpBearing);
+        final westUpPadding = 0.0;//mapSize!.height * (0.05);
+        _moveCameraToBoundsWithRotation(southwest, northeast, westUpPadding, westUpBearing);
         break;
       case MapOrientation.alwaysNorth:
         const double northUpBearing = 0;
@@ -2116,7 +2109,6 @@ class MapPageState extends State<MapPage> with RouteAware, WidgetsBindingObserve
                         builder: (context, _) {
                           return GoogleMap(
                             style: mapStyle,
-                            padding: (_isSearching) ? EdgeInsets.only(bottom: keyboardHeight / 2) : EdgeInsets.zero,
                             mapType: mapType,
                             rotateGesturesEnabled: false,
                             compassEnabled: false,
