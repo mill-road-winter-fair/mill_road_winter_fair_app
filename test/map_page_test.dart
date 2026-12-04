@@ -147,6 +147,7 @@ void main() {
 
         final map = find.byType(GoogleMap);
         final beforeKeyboard = tester.getRect(map);
+        final state = tester.state<MapPageState>(find.byType(MapPage));
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         tester.view.padding = FakeViewPadding.zero;
         await tester.pump();
@@ -156,8 +157,10 @@ void main() {
         expect(tester.takeException(), isNull);
 
         tester.view.resetViewInsets();
+        tester.view.viewPadding = FakeViewPadding(bottom: bottomSafeArea);
         tester.view.padding = FakeViewPadding(bottom: bottomSafeArea);
         await tester.pump();
+        expect(state.mapBottomObstruction, 0);
         expect(tester.getRect(map), beforeKeyboard);
       });
     }
